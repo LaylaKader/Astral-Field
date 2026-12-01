@@ -36,7 +36,6 @@ legend,.guide h2{margin-bottom:8px;font-size:.95rem;font-weight:650}
 .lights button{flex:1;padding-inline:6px;font-size:.875rem}
 i{display:inline-block;width:8px;height:8px;border-radius:100%;margin-right:4px;background:var(--gold)}
 [data-light=white] i{background:#fff}
-[data-light=ice] i{background:#a8d2ff}
 .guide{border-top:1px solid var(--line);padding-top:14px}
 dl{margin:0 0 10px;display:grid;gap:5px;font-size:.875rem}
 dl div{display:flex;justify-content:space-between;gap:12px}

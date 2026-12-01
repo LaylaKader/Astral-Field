@@ -1,15 +1,18 @@
+import { drawBird } from './birds.js';
+
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const ui = Object.fromEntries(['camera', 'view', 'status', 'shape', 'hint', 'pause'].map(id => [id, document.getElementById(id)]));
 const video = document.querySelector('video');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const palettes = { gold: [242, 181, 98], white: [234, 240, 255], ice: [124, 185, 255] };
+const palettes = { gold: '#ffce84', white: '#fff9ec' };
 const tau = Math.PI * 2;
 const mix = (a, b, factor) => a + (b - a) * factor;
 const stars = Array.from({ length: 570 }, () => [Math.random(), Math.random(), Math.random()]);
-const particles = Array.from({ length: 1050 }, (_, i) => ({
+const flock = Array.from({ length: 116 }, (_, i) => ({
   a: Math.random() * tau, r: Math.sqrt(Math.random()), phase: Math.random() * tau,
-  arm: i % 5, light: Math.random(), x: 0, y: 0, vx: 0, vy: 0
+  arm: i % 5, depth: Math.random(), profile: i % 3 === 0,
+  x: 0, y: 0, vx: 0, vy: 0, heading: 0, bank: 0
 }));
 const target = { x: .5, y: .48, active: false };
 let width, height, dpr, background, frame = 0, last = 0, time = 0;
@@ -88,10 +91,11 @@ function draw(now, snap = false) {
   ctx.drawImage(background, 0, 0, width, height);
   const radius = Math.min(width, height) * (.39 + Math.min(.07, velocity * .2));
   const color = palettes[palette];
-  const count = width < 560 ? 680 : particles.length;
-  ctx.globalCompositeOperation = 'lighter';
+  const count = width < 560 ? 70 : flock.length;
+  const scale = Math.max(.78, Math.min(1.25, Math.min(width, height) / 570));
+  ctx.globalCompositeOperation = 'screen';
   for (let i = 0; i < count; i++) {
-    const p = particles[i];
+    const p = flock[i];
     const [x, y, angle] = geometry(p, radius);
     const tx = width * cx + x;
     const ty = height * cy + y;
@@ -106,16 +110,25 @@ function draw(now, snap = false) {
       p.x += p.vx * step;
       p.y += p.vy * step;
     }
-    const shimmer = .75 + .25 * Math.sin(p.phase + time * 2.3);
-    const length = 2 + p.light * 7 + Math.min(12, Math.hypot(p.vx, p.vy)) * .5;
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(angle);
-    ctx.fillStyle = `rgba(${color.join(',')},${(.12 + p.light * .57) * shimmer})`;
-    ctx.fillRect(-length / 2, -.65, length, 1.3);
-    ctx.globalAlpha = .14;
-    ctx.fillRect(-length * .67, -2.1, length * 1.34, 4.2);
-    ctx.restore();
+    const speed = Math.hypot(p.vx, p.vy);
+    const direction = speed > .25 ? Math.atan2(p.vx, -p.vy) : angle + Math.PI / 2;
+    const turn = Math.atan2(Math.sin(direction - p.heading), Math.cos(direction - p.heading));
+    p.heading += turn * (snap || paused ? 1 : .095 * step);
+    p.bank = mix(p.bank, Math.max(-1, Math.min(1, turn * .7)), .11 * step);
+    const phase = time * (7.5 + p.depth * 5) + p.phase;
+    const glide = .5 + .5 * Math.sin(time * (1.05 + p.depth) + p.phase);
+    const beat = .12 + glide ** 2 * .8;
+    drawBird(ctx, {
+      x: p.x,
+      y: p.y + Math.sin(phase) * beat * 1.5,
+      heading: p.heading,
+      bank: p.bank,
+      phase,
+      beat,
+      size: (5.5 + p.depth * 11 + Math.min(speed, 6) * .25) * scale,
+      light: .4 + p.depth * .57,
+      profile: p.profile
+    }, color);
   }
   ctx.globalCompositeOperation = 'source-over';
   if (!paused) frame = requestAnimationFrame(draw);

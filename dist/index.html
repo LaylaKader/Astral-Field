@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Shape a field of luminous particles with hand tracking, touch, or a mouse.">
+<meta name="description" content="Steer a flock of luminous birds with hand tracking, touch, or a mouse.">
 <title>Astral Field</title>
 <link rel="stylesheet" href="./style.css">
 <script type="module" src="./app.js"></script>
 </head>
 <body>
 <header>
-  <div class="brand"><span class="mark" aria-hidden="true">✧</span><div><h1>Astral Field</h1><p>Hand-tracked particle studio</p></div></div>
+  <div class="brand"><span class="mark" aria-hidden="true">✧</span><div><h1>Astral Field</h1><p>Hand-tracked flock studio</p></div></div>
   <button id="camera" class="primary" aria-pressed="false">Enable camera</button>
 </header>
 <main>
-  <section class="stage" aria-label="Particle field">
-    <canvas aria-label="Animated field. Drag to move the pattern."></canvas>
+  <section class="stage" aria-label="Bird flock">
+    <canvas aria-label="Animated flock. Drag to steer the birds."></canvas>
     <div class="stage-top"><span id="status" role="status">Pointer mode</span><button id="pause" aria-pressed="false">Pause</button></div>
     <div id="view" hidden><video playsinline muted aria-label="Local camera preview"></video></div>
     <div class="stage-bottom"><strong id="shape">Orbit</strong><span id="hint">Move your mouse or drag on the canvas</span></div>
@@ -30,7 +30,6 @@
     <fieldset><legend>Light</legend><div class="lights">
       <button data-light="gold" aria-pressed="true"><i></i>Gold</button>
       <button data-light="white" aria-pressed="false"><i></i>White</button>
-      <button data-light="ice" aria-pressed="false"><i></i>Ice</button>
     </div></fieldset>
     <section class="guide"><h2>Camera gestures</h2><dl>
       <div><dt>Point</dt><dd>Orbit</dd></div><div><dt>Pinch</dt><dd>Vortex</dd></div>
