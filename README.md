@@ -22,9 +22,9 @@ You can also move your mouse or drag on the canvas and switch patterns using the
 1. **Read the hand.** I use MediaPipe Hand Landmarker to find the hand landmarks in webcam frames captured through the browser's `getUserMedia()` API.
 2. **Interpret the pose.** I compare the thumb-to-index distance with the size of the palm to recognize a pinch. I use finger extension to distinguish an open palm from two raised fingers. A pose has to appear in three consecutive detections before it switches the pattern.
 3. **Steer and reshape the swarm.** I mirror the camera coordinates so movement feels natural. I track the center of the palm for every pattern so changing a finger pose does not move the anchor. Small changes are filtered to keep a still hand steady. The center follows directly while damped springs move the individual birds into formation. Its heading follows its motion, and its body banks as it turns.
-4. **Animate the silhouettes.** I draw the body, wings, and tail with Canvas 2D curves and give every bird a different flap phase. The wings and tail change shape through each beat, then settle into a glide. A soft halo lights up the silhouette in gold or white. The renderer caches wing poses so phones can reuse the glow instead of redrawing its blur every frame.
+4. **Animate the silhouettes.** I draw the body, wings, and tail with Canvas 2D curves and give every bird a different flap phase. The birds alternate deeper and shallower wingbeats in every formation, even when I hold my hand still. A soft halo lights up the silhouette in gold or white. The renderer caches wing poses so phones can reuse the glow instead of redrawing its blur every frame.
 
-The project uses vanilla JavaScript, HTML, CSS, Canvas 2D, and MediaPipe. The layout adapts to small screens, and the canvas draws fewer birds at narrow widths. The camera feed is processed in the browser and stays on the device. Camera mode downloads the MediaPipe runtime and model when first enabled.
+The project uses vanilla JavaScript, HTML, CSS, Canvas 2D, and MediaPipe. The layout adapts to small screens, and the canvas uses fewer birds and fewer pixels on touch displays. The camera feed is processed in the browser and stays on the device. Camera mode downloads the MediaPipe runtime and model when first enabled.
 
 ## Run it locally
 

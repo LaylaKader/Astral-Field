@@ -165,6 +165,7 @@ const ctx = canvas.getContext('2d');
 const ui = Object.fromEntries(['camera', 'view', 'status', 'shape', 'hint', 'pause'].map(id => [id, document.getElementById(id)]));
 const video = document.querySelector('video');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const touchDisplay = matchMedia('(pointer: coarse)');
 const palettes = { gold: '#ffce84', white: '#fff9ec' };
 const tau = Math.PI * 2;
 const mix = (a, b, factor) => a + (b - a) * factor;
@@ -172,7 +173,7 @@ const stars = Array.from({ length: 570 }, () => [Math.random(), Math.random(), M
 const flock = Array.from({ length: 116 }, (_, i) => ({
   a: Math.random() * tau, r: Math.sqrt(Math.random()), phase: Math.random() * tau,
   arm: i % 5, depth: Math.random(), profile: i % 3 === 0,
-  x: 0, y: 0, vx: 0, vy: 0, heading: 0, bank: 0
+  x: 0, y: 0, vx: 0, vy: 0, flightX: 0, flightY: 0, heading: 0, bank: 0
 }));
 const target = { x: .5, y: .48, active: false };
 let width, height, dpr, background, frame = 0, last = 0, time = 0;
@@ -183,7 +184,8 @@ function resize() {
   const rect = canvas.getBoundingClientRect();
   width = rect.width;
   height = rect.height;
-  dpr = Math.min(devicePixelRatio, 2);
+  const pixelBudget = touchDisplay.matches ? 950_000 : 2_400_000;
+  dpr = Math.min(devicePixelRatio, 2, Math.sqrt(pixelBudget / Math.max(1, width * height)));
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -240,9 +242,10 @@ function geometry(p, radius) {
 
 function draw(now, snap = false) {
   frame = 0;
-  const step = snap ? 1 : Math.min(2, Math.max(.2, (now - (last || now - 16)) / 16.67));
+  const elapsed = snap ? 16.67 : Math.max(0, now - (last || now - 16.67));
+  const step = Math.min(2, Math.max(.2, elapsed / 16.67));
   last = now;
-  if (!paused) time += step / 60;
+  if (!paused && !snap) time += Math.min(elapsed, 120) / 1000;
   const nextX = target.active ? target.x : .5 + Math.sin(time * .52) * .09;
   const nextY = target.active ? target.y : .48 + Math.sin(time * .71) * .055;
   velocity = mix(velocity, Math.hypot(cx - nextX, cy - nextY), .08 * step);
@@ -256,9 +259,8 @@ function draw(now, snap = false) {
   ctx.drawImage(background, 0, 0, width, height);
   const radius = Math.min(width, height) * (.39 + Math.min(.07, velocity * .2));
   const color = palettes[palette];
-  const count = width < 560 ? 70 : flock.length;
+  const count = width < 560 ? 50 : touchDisplay.matches ? 68 : flock.length;
   const scale = Math.max(.78, Math.min(1.25, Math.min(width, height) / 570));
-  ctx.globalCompositeOperation = 'screen';
   for (let i = 0; i < count; i++) {
     const p = flock[i];
     const [x, y, angle] = geometry(p, radius);
@@ -278,16 +280,18 @@ function draw(now, snap = false) {
       p.x += p.vx * step;
       p.y += p.vy * step;
     }
-    const flightX = p.vx + driftX / step;
-    const flightY = p.vy + driftY / step;
-    const speed = Math.hypot(flightX, flightY);
-    const direction = speed > .25 ? Math.atan2(flightX, -flightY) : angle + Math.PI / 2;
+    const steering = 1 - .83 ** step;
+    p.flightX = mix(p.flightX, p.vx + driftX / step, steering);
+    p.flightY = mix(p.flightY, p.vy + driftY / step, steering);
+    const speed = Math.hypot(p.flightX, p.flightY);
+    const direction = snap || paused ? angle + Math.PI / 2
+      : speed > .65 ? Math.atan2(p.flightX, -p.flightY) : p.heading;
     const turn = Math.atan2(Math.sin(direction - p.heading), Math.cos(direction - p.heading));
-    p.heading += turn * (snap || paused ? 1 : .095 * step);
-    p.bank = mix(p.bank, Math.max(-1, Math.min(1, turn * .7)), .11 * step);
-    const phase = time * (7.5 + p.depth * 5) + p.phase;
+    p.heading += snap || paused ? turn : Math.max(-.13 * step, Math.min(.13 * step, turn));
+    p.bank = mix(p.bank, Math.max(-1, Math.min(1, turn * .55)), .09 * step);
+    const phase = time * (9 + p.depth * 4) + p.phase;
     const glide = .5 + .5 * Math.sin(time * (1.05 + p.depth) + p.phase);
-    const beat = .12 + glide ** 2 * .8;
+    const beat = .52 + glide * .4;
     drawBird(ctx, {
       x: p.x,
       y: p.y + Math.sin(phase) * beat * 1.5,
@@ -300,7 +304,6 @@ function draw(now, snap = false) {
       profile: p.profile
     }, color);
   }
-  ctx.globalCompositeOperation = 'source-over';
   if (!paused) frame = requestAnimationFrame(draw);
 }
 
