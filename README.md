@@ -34,11 +34,12 @@ cd Astral-Field
 python3 -m http.server 3000 --directory dist
 ```
 
-Open [localhost:3000](http://localhost:3000). Camera access requires HTTPS or localhost. To deploy your own copy, publish `dist/` on an HTTPS static host. There is no build command.
+Open [localhost:3000](http://localhost:3000). Camera access requires HTTPS or localhost. To deploy your own copy, publish `dist/` on an HTTPS static host. The generated page is checked in. After editing the app locally, run `node scripts/build.mjs` to regenerate `dist/index.html`. The page bundles its styles and animation so the basic demo loads in one request.
 
 ## Project files
 
-- `dist/index.html` contains the canvas, camera preview, and controls.
+- `src/index.html` contains the canvas, camera preview, and controls.
+- `scripts/build.mjs` embeds the styles and scripts in the published page.
 - `dist/style.css` handles the responsive layout and visual styling.
 - `dist/app.js` contains gesture recognition, input handling, and the particle simulation.
 - `dist/birds.js` draws the animated wings, body, tail, and glow.

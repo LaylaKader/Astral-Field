@@ -185,7 +185,11 @@ function setPaused(value) {
 }
 ui.pause.onclick = () => setPaused(!paused);
 setPaused(paused);
-reducedMotion.addEventListener('change', event => setPaused(event.matches));
+function followMotionPreference(event) {
+  setPaused(event.matches);
+}
+if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', followMotionPreference);
+else reducedMotion.addListener(followMotionPreference);
 
 const cdn = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
 const model = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -319,4 +323,6 @@ async function toggleCamera() {
 
 ui.camera.onclick = toggleCamera;
 window.addEventListener('pagehide', () => stopCamera());
-new ResizeObserver(resize).observe(canvas);
+if ('ResizeObserver' in window) new ResizeObserver(resize).observe(canvas);
+else window.addEventListener('resize', resize);
+resize();

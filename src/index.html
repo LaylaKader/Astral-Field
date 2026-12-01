@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Steer a flock of luminous birds with hand tracking, touch, or a mouse.">
+<title>Astral Field</title>
+<!-- APP_STYLES -->
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark" aria-hidden="true">✧</span><div><h1>Astral Field</h1><p>Hand-tracked flock studio</p></div></div>
+  <button id="camera" class="primary" aria-pressed="false">Enable camera</button>
+</header>
+<main>
+  <section class="stage" aria-label="Bird flock">
+    <canvas aria-label="Animated flock. Drag to steer the birds."></canvas>
+    <div class="stage-top"><span id="status" role="status">Pointer mode</span><button id="pause" aria-pressed="false">Pause</button></div>
+    <div id="view" hidden><video playsinline muted aria-label="Local camera preview"></video></div>
+    <div class="stage-bottom"><strong id="shape">Orbit</strong><span id="hint">Move your mouse or drag on the canvas</span></div>
+  </section>
+  <aside aria-label="Field controls">
+    <fieldset><legend>Pattern</legend><div class="patterns">
+      <button data-pattern="orbit" aria-pressed="true"><span aria-hidden="true">◎</span>Orbit</button>
+      <button data-pattern="vortex" aria-pressed="false"><span aria-hidden="true">◌</span>Vortex</button>
+      <button data-pattern="bloom" aria-pressed="false"><span aria-hidden="true">✺</span>Bloom</button>
+      <button data-pattern="wave" aria-pressed="false"><span aria-hidden="true">∿</span>Wave</button>
+    </div></fieldset>
+    <fieldset><legend>Light</legend><div class="lights">
+      <button data-light="gold" aria-pressed="true"><i></i>Gold</button>
+      <button data-light="white" aria-pressed="false"><i></i>White</button>
+    </div></fieldset>
+    <section class="guide"><h2>Camera gestures</h2><dl>
+      <div><dt>Point</dt><dd>Orbit</dd></div><div><dt>Pinch</dt><dd>Vortex</dd></div>
+      <div><dt>Open palm</dt><dd>Bloom</dd></div><div><dt>Two fingers</dt><dd>Wave</dd></div>
+    </dl><p>Camera video stays on this device.</p></section>
+  </aside>
+</main>
+<noscript><p>Astral Field needs JavaScript to animate the flock.</p></noscript>
+<!-- APP_SCRIPT -->
+</body>
+</html>
