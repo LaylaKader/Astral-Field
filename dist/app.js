@@ -1,0 +1,309 @@
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const ui = Object.fromEntries(['camera', 'view', 'status', 'shape', 'hint', 'pause'].map(id => [id, document.getElementById(id)]));
+const video = document.querySelector('video');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const palettes = { gold: [242, 181, 98], white: [234, 240, 255], ice: [124, 185, 255] };
+const tau = Math.PI * 2;
+const mix = (a, b, factor) => a + (b - a) * factor;
+const stars = Array.from({ length: 570 }, () => [Math.random(), Math.random(), Math.random()]);
+const particles = Array.from({ length: 1050 }, (_, i) => ({
+  a: Math.random() * tau, r: Math.sqrt(Math.random()), phase: Math.random() * tau,
+  arm: i % 5, light: Math.random(), x: 0, y: 0, vx: 0, vy: 0
+}));
+const target = { x: .5, y: .48, active: false };
+let width, height, dpr, background, frame = 0, last = 0, time = 0;
+let pattern = 'orbit', fallback = 'orbit', palette = 'gold', paused = reducedMotion.matches;
+let cx = .5, cy = .48, velocity = 0;
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  width = rect.width;
+  height = rect.height;
+  dpr = Math.min(devicePixelRatio, 2);
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  background = document.createElement('canvas');
+  background.width = Math.ceil(width);
+  background.height = Math.ceil(height);
+  const sky = background.getContext('2d');
+  sky.fillStyle = '#060710';
+  sky.fillRect(0, 0, width, height);
+  for (const [x, y, size, color] of [
+    [.42, .55, .65, '#24224f'], [.78, .22, .45, '#23183a'], [.25, .76, .34, '#131d38']
+  ]) {
+    const glow = sky.createRadialGradient(width * x, height * y, 0, width * x, height * y, Math.max(width, height) * size);
+    glow.addColorStop(0, color);
+    glow.addColorStop(1, '#08091400');
+    sky.fillStyle = glow;
+    sky.fillRect(0, 0, width, height);
+  }
+  for (const [x, y, light] of stars) {
+    sky.fillStyle = `rgba(201,207,255,${.08 + light ** 3 * .45})`;
+    const size = .5 + light ** 5 * 1.5;
+    sky.fillRect(x * width, y * height, size, size);
+  }
+  if (!frame) draw(performance.now(), true);
+}
+
+function geometry(p, radius) {
+  const turn = p.a + time * .19;
+  switch (pattern) {
+    case 'vortex': {
+      const curl = p.arm * tau / 5 + p.r * 6.5 - time * 1.5 + Math.sin(p.phase) * .19;
+      return [Math.cos(curl) * p.r * radius, Math.sin(curl) * p.r * radius, curl + .95];
+    }
+    case 'bloom': {
+      const petal = (.42 + .53 * Math.abs(Math.sin(turn * 3))) * radius * (.65 + p.r * .38);
+      const pulse = 1 + Math.sin(time * 2 + p.r * 8) * .07;
+      return [Math.cos(turn) * petal * pulse, Math.sin(turn) * petal * pulse, turn];
+    }
+    case 'wave': {
+      const x = Math.cos(p.a) * p.r * radius * 1.1;
+      const phase = x / radius * 4.3 + time * 1.7;
+      const y = Math.sin(phase) * radius * .24 + (p.arm - 2) * radius * .14 + Math.sin(p.phase) * radius * .065;
+      return [x, y, Math.atan(Math.cos(phase))];
+    }
+    default: {
+      const angle = turn + p.arm * .064;
+      const r = radius * (.22 + p.r * .73);
+      const x = Math.cos(angle) * r;
+      const y = Math.sin(angle) * r * .53;
+      return [x - y * .33, y + x * .27, angle + Math.PI / 2];
+    }
+  }
+}
+
+function draw(now, snap = false) {
+  frame = 0;
+  const step = snap ? 1 : Math.min(2, Math.max(.2, (now - (last || now - 16)) / 16.67));
+  last = now;
+  if (!paused) time += step / 60;
+  const nextX = target.active ? target.x : .5 + Math.sin(time * .52) * .09;
+  const nextY = target.active ? target.y : .48 + Math.sin(time * .71) * .055;
+  velocity = mix(velocity, Math.hypot(cx - nextX, cy - nextY), .08 * step);
+  cx = mix(cx, nextX, snap ? 1 : .09 * step);
+  cy = mix(cy, nextY, snap ? 1 : .09 * step);
+  ctx.drawImage(background, 0, 0, width, height);
+  const radius = Math.min(width, height) * (.39 + Math.min(.07, velocity * .2));
+  const color = palettes[palette];
+  const count = width < 560 ? 680 : particles.length;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < count; i++) {
+    const p = particles[i];
+    const [x, y, angle] = geometry(p, radius);
+    const tx = width * cx + x;
+    const ty = height * cy + y;
+    if (snap || !p.x || paused) {
+      p.x = tx;
+      p.y = ty;
+      p.vx = p.vy = 0;
+    } else {
+      const damping = .81 ** step;
+      p.vx = (p.vx + (tx - p.x) * .029 * step) * damping;
+      p.vy = (p.vy + (ty - p.y) * .029 * step) * damping;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+    }
+    const shimmer = .75 + .25 * Math.sin(p.phase + time * 2.3);
+    const length = 2 + p.light * 7 + Math.min(12, Math.hypot(p.vx, p.vy)) * .5;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(angle);
+    ctx.fillStyle = `rgba(${color.join(',')},${(.12 + p.light * .57) * shimmer})`;
+    ctx.fillRect(-length / 2, -.65, length, 1.3);
+    ctx.globalAlpha = .14;
+    ctx.fillRect(-length * .67, -2.1, length * 1.34, 4.2);
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  if (!paused) frame = requestAnimationFrame(draw);
+}
+
+function refresh() {
+  if (paused && background) draw(performance.now(), true);
+}
+
+function selectPattern(value, manual = false) {
+  if (manual) fallback = value;
+  if (pattern === value) return;
+  pattern = value;
+  ui.shape.textContent = value[0].toUpperCase() + value.slice(1);
+  document.querySelectorAll('[data-pattern]').forEach(button => button.setAttribute('aria-pressed', button.dataset.pattern === value));
+  refresh();
+}
+
+function move(event) {
+  if (stream && tracked) return;
+  const bounds = canvas.getBoundingClientRect();
+  target.x = Math.max(.04, Math.min(.96, (event.clientX - bounds.left) / width));
+  target.y = Math.max(.04, Math.min(.96, (event.clientY - bounds.top) / height));
+  target.active = true;
+  refresh();
+}
+
+canvas.addEventListener('pointerdown', event => {
+  canvas.setPointerCapture(event.pointerId);
+  move(event);
+});
+canvas.addEventListener('pointermove', event => {
+  if (event.pointerType === 'mouse' || canvas.hasPointerCapture(event.pointerId)) move(event);
+});
+const releasePointer = () => { if (!tracked) target.active = false; };
+for (const event of ['pointerleave', 'pointerup', 'pointercancel']) canvas.addEventListener(event, releasePointer);
+document.querySelectorAll('[data-pattern]').forEach(button => button.onclick = () => selectPattern(button.dataset.pattern, true));
+document.querySelectorAll('[data-light]').forEach(button => button.onclick = () => {
+  palette = button.dataset.light;
+  document.querySelectorAll('[data-light]').forEach(item => item.setAttribute('aria-pressed', item === button));
+  refresh();
+});
+function setPaused(value) {
+  paused = value;
+  ui.pause.textContent = paused ? 'Play' : 'Pause';
+  ui.pause.setAttribute('aria-pressed', paused);
+  if (paused) {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  } else if (!frame && background) {
+    last = 0;
+    frame = requestAnimationFrame(draw);
+  }
+}
+ui.pause.onclick = () => setPaused(!paused);
+setPaused(paused);
+reducedMotion.addEventListener('change', event => setPaused(event.matches));
+
+const cdn = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
+const model = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+let stream, tracker, pendingTracker, cameraFrame, tracked = false, generation = 0, starting = false;
+
+function loadTracker() {
+  pendingTracker ??= import(cdn + '/vision_bundle.mjs').then(async ({ FilesetResolver, HandLandmarker }) => {
+    const files = await FilesetResolver.forVisionTasks(cdn + '/wasm');
+    return HandLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: model }, runningMode: 'VIDEO', numHands: 1
+    });
+  }).catch(error => {
+    pendingTracker = undefined;
+    throw error;
+  });
+  return pendingTracker;
+}
+
+function stopCamera(message = 'Pointer mode') {
+  generation++;
+  starting = false;
+  cancelAnimationFrame(cameraFrame);
+  stream?.getTracks().forEach(track => track.stop());
+  stream = undefined;
+  video.srcObject = null;
+  ui.view.hidden = true;
+  tracked = target.active = false;
+  selectPattern(fallback);
+  ui.camera.textContent = 'Enable camera';
+  ui.camera.setAttribute('aria-pressed', 'false');
+  ui.hint.textContent = 'Move your mouse or drag on the canvas';
+  ui.status.textContent = message;
+}
+
+function classify(hand) {
+  const distance = (a, b) => Math.hypot((hand[a].x - hand[b].x) * video.videoWidth / video.videoHeight, hand[a].y - hand[b].y);
+  const palm = Math.max(distance(0, 9), .001);
+  if (distance(4, 8) / palm < (pattern === 'vortex' ? .38 : .28)) return 'vortex';
+  const extended = (tip, middle) => distance(0, tip) > distance(0, middle) * 1.17;
+  const index = extended(8, 6);
+  const middle = extended(12, 10);
+  const ring = extended(16, 14);
+  const pinky = extended(20, 18);
+  if (index && middle && ring && pinky) return 'bloom';
+  if (index && middle && !ring && !pinky) return 'wave';
+  return 'orbit';
+}
+
+async function toggleCamera() {
+  if (stream || starting) {
+    stopCamera();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    stopCamera('Camera requires HTTPS and a supported browser.');
+    return;
+  }
+  const attempt = ++generation;
+  starting = true;
+  ui.status.textContent = 'Starting camera…';
+  ui.camera.textContent = 'Cancel';
+  try {
+    const input = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    if (attempt !== generation) {
+      input.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream = input;
+    input.getVideoTracks()[0].addEventListener('ended', () => {
+      if (attempt === generation) stopCamera('Camera disconnected. Pointer mode is available.');
+    }, { once: true });
+    video.srcObject = stream;
+    await video.play();
+    if (attempt !== generation) return;
+    ui.status.textContent = 'Loading hand tracking…';
+    tracker = await loadTracker();
+    if (attempt !== generation) return;
+    starting = false;
+    ui.camera.textContent = 'Stop camera';
+    ui.camera.setAttribute('aria-pressed', 'true');
+    ui.view.hidden = false;
+    ui.status.textContent = 'Show one hand to the camera';
+    ui.hint.textContent = 'Point, pinch, open your palm, or raise two fingers';
+    let lastDetection = -Infinity, previousVideo = -1, lastHand = -Infinity;
+    let candidate = '', consecutive = 0;
+
+    function detect(now) {
+      if (attempt !== generation) return;
+      if (now - lastDetection >= 45 && video.readyState >= 2 && video.currentTime !== previousVideo) {
+        lastDetection = now;
+        previousVideo = video.currentTime;
+        let hand;
+        try {
+          hand = tracker.detectForVideo(video, now).landmarks[0];
+        } catch {
+          stopCamera('Hand tracking stopped. Pointer mode is available.');
+          return;
+        }
+        if (hand) {
+          if (!tracked) ui.status.textContent = 'Hand tracking active';
+          tracked = target.active = true;
+          lastHand = now;
+          const next = classify(hand);
+          consecutive = next === candidate ? consecutive + 1 : 1;
+          candidate = next;
+          if (consecutive >= 3) selectPattern(next);
+          const anchor = pattern === 'bloom' ? hand[9] : hand[8];
+          target.x = Math.max(.04, Math.min(.96, 1 - anchor.x));
+          target.y = Math.max(.04, Math.min(.96, anchor.y));
+          refresh();
+        } else if (tracked && now - lastHand > 300) {
+          tracked = target.active = false;
+          consecutive = 0;
+          selectPattern(fallback);
+          ui.status.textContent = 'Show one hand to the camera';
+        }
+      }
+      cameraFrame = requestAnimationFrame(detect);
+    }
+    cameraFrame = requestAnimationFrame(detect);
+  } catch (error) {
+    if (attempt !== generation) return;
+    const message = error.name === 'NotAllowedError'
+      ? 'Camera permission unavailable. You can still use touch or mouse.'
+      : 'Could not start hand tracking. You can still use touch or mouse.';
+    stopCamera(message);
+  }
+}
+
+ui.camera.onclick = toggleCamera;
+window.addEventListener('pagehide', () => stopCamera());
+new ResizeObserver(resize).observe(canvas);
