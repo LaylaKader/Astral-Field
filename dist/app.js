@@ -86,8 +86,13 @@ function draw(now, snap = false) {
   const nextX = target.active ? target.x : .5 + Math.sin(time * .52) * .09;
   const nextY = target.active ? target.y : .48 + Math.sin(time * .71) * .055;
   velocity = mix(velocity, Math.hypot(cx - nextX, cy - nextY), .08 * step);
-  cx = mix(cx, nextX, snap ? 1 : .09 * step);
-  cy = mix(cy, nextY, snap ? 1 : .09 * step);
+  const previousX = cx;
+  const previousY = cy;
+  const response = snap ? 1 : 1 - (target.active ? .38 : .91) ** step;
+  cx = mix(cx, nextX, response);
+  cy = mix(cy, nextY, response);
+  const driftX = (cx - previousX) * width;
+  const driftY = (cy - previousY) * height;
   ctx.drawImage(background, 0, 0, width, height);
   const radius = Math.min(width, height) * (.39 + Math.min(.07, velocity * .2));
   const color = palettes[palette];
@@ -104,14 +109,19 @@ function draw(now, snap = false) {
       p.y = ty;
       p.vx = p.vy = 0;
     } else {
-      const damping = .81 ** step;
-      p.vx = (p.vx + (tx - p.x) * .029 * step) * damping;
-      p.vy = (p.vy + (ty - p.y) * .029 * step) * damping;
+      // Move the formation's center immediately. Springs still shape the flock around it.
+      p.x += driftX;
+      p.y += driftY;
+      const damping = .76 ** step;
+      p.vx = (p.vx + (tx - p.x) * .05 * step) * damping;
+      p.vy = (p.vy + (ty - p.y) * .05 * step) * damping;
       p.x += p.vx * step;
       p.y += p.vy * step;
     }
-    const speed = Math.hypot(p.vx, p.vy);
-    const direction = speed > .25 ? Math.atan2(p.vx, -p.vy) : angle + Math.PI / 2;
+    const flightX = p.vx + driftX / step;
+    const flightY = p.vy + driftY / step;
+    const speed = Math.hypot(flightX, flightY);
+    const direction = speed > .25 ? Math.atan2(flightX, -flightY) : angle + Math.PI / 2;
     const turn = Math.atan2(Math.sin(direction - p.heading), Math.cos(direction - p.heading));
     p.heading += turn * (snap || paused ? 1 : .095 * step);
     p.bank = mix(p.bank, Math.max(-1, Math.min(1, turn * .7)), .11 * step);
@@ -208,10 +218,21 @@ function loadTracker() {
   return pendingTracker;
 }
 
+const usesVideoFrames = typeof video.requestVideoFrameCallback === 'function' &&
+  typeof video.cancelVideoFrameCallback === 'function';
+
+function scheduleDetection(callback) {
+  return usesVideoFrames ? video.requestVideoFrameCallback(callback) : requestAnimationFrame(callback);
+}
+
 function stopCamera(message = 'Pointer mode') {
   generation++;
   starting = false;
-  cancelAnimationFrame(cameraFrame);
+  if (cameraFrame !== undefined) {
+    if (usesVideoFrames) video.cancelVideoFrameCallback(cameraFrame);
+    else cancelAnimationFrame(cameraFrame);
+    cameraFrame = undefined;
+  }
   stream?.getTracks().forEach(track => track.stop());
   stream = undefined;
   video.srcObject = null;
@@ -253,7 +274,7 @@ async function toggleCamera() {
   ui.camera.textContent = 'Cancel';
   try {
     const input = await navigator.mediaDevices.getUserMedia({
-      audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+      audio: false, video: { facingMode: 'user', frameRate: { ideal: 30, max: 30 }, width: { ideal: 640 }, height: { ideal: 480 } }
     });
     if (attempt !== generation) {
       input.getTracks().forEach(track => track.stop());
@@ -280,7 +301,7 @@ async function toggleCamera() {
 
     function detect(now) {
       if (attempt !== generation) return;
-      if (now - lastDetection >= 45 && video.readyState >= 2 && video.currentTime !== previousVideo) {
+      if (now - lastDetection >= 24 && video.readyState >= 2 && video.currentTime !== previousVideo) {
         lastDetection = now;
         previousVideo = video.currentTime;
         let hand;
@@ -299,8 +320,9 @@ async function toggleCamera() {
           candidate = next;
           if (consecutive >= 3) selectPattern(next);
           const anchor = pattern === 'bloom' ? hand[9] : hand[8];
-          target.x = Math.max(.04, Math.min(.96, 1 - anchor.x));
-          target.y = Math.max(.04, Math.min(.96, anchor.y));
+          const pinch = pattern === 'vortex' ? hand[4] : anchor;
+          target.x = Math.max(.04, Math.min(.96, 1 - (anchor.x + pinch.x) / 2));
+          target.y = Math.max(.04, Math.min(.96, (anchor.y + pinch.y) / 2));
           refresh();
         } else if (tracked && now - lastHand > 300) {
           tracked = target.active = false;
@@ -309,9 +331,9 @@ async function toggleCamera() {
           ui.status.textContent = 'Show one hand to the camera';
         }
       }
-      cameraFrame = requestAnimationFrame(detect);
+      cameraFrame = scheduleDetection(detect);
     }
-    cameraFrame = requestAnimationFrame(detect);
+    cameraFrame = scheduleDetection(detect);
   } catch (error) {
     if (attempt !== generation) return;
     const message = error.name === 'NotAllowedError'
