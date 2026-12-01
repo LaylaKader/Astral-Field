@@ -10,7 +10,7 @@ const palettes = { gold: '#ffce84', white: '#fff9ec' };
 const tau = Math.PI * 2;
 const mix = (a, b, factor) => a + (b - a) * factor;
 const stars = Array.from({ length: 570 }, () => [Math.random(), Math.random(), Math.random()]);
-const flock = Array.from({ length: 116 }, (_, i) => ({
+const flock = Array.from({ length: 168 }, (_, i) => ({
   a: Math.random() * tau, r: Math.sqrt(Math.random()), phase: Math.random() * tau,
   arm: i % 5, depth: Math.random(), profile: i % 3 === 0,
   x: 0, y: 0, vx: 0, vy: 0, flightX: 0, flightY: 0, heading: 0, bank: 0
@@ -99,7 +99,7 @@ function draw(now, snap = false) {
   ctx.drawImage(background, 0, 0, width, height);
   const radius = Math.min(width, height) * (.39 + Math.min(.07, velocity * .2));
   const color = palettes[palette];
-  const count = width < 560 ? 50 : touchDisplay.matches ? 68 : flock.length;
+  const count = width < 560 ? 76 : touchDisplay.matches ? 104 : flock.length;
   const scale = Math.max(.78, Math.min(1.25, Math.min(width, height) / 570));
   for (let i = 0; i < count; i++) {
     const p = flock[i];
@@ -139,8 +139,8 @@ function draw(now, snap = false) {
       bank: p.bank,
       phase,
       beat,
-      size: (5.5 + p.depth * 11 + Math.min(speed, 6) * .25) * scale,
-      light: .4 + p.depth * .57,
+      size: (4.5 + p.depth ** 1.45 * 19 + Math.min(speed, 6) * .3) * scale,
+      light: .35 + p.depth * .63,
       profile: p.profile
     }, color);
   }
