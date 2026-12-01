@@ -33,18 +33,44 @@ function body(ctx, tail, profile) {
   ctx.fill();
 }
 
+const sprites = new Map();
+const spriteScale = 24;
+const spriteWidth = 80;
+const spriteHeight = 72;
+
+function birdSprite(color, profile, flap, bank) {
+  const flapStep = Math.round(flap * 9);
+  const bankStep = Math.round(bank * 2);
+  const key = `${color}:${profile}:${flapStep}:${bankStep}`;
+  if (sprites.has(key)) return sprites.get(key);
+
+  const image = document.createElement('canvas');
+  image.width = spriteWidth;
+  image.height = spriteHeight;
+  const paint = image.getContext('2d');
+  paint.translate(spriteWidth / 2, spriteHeight / 2);
+  paint.scale(spriteScale, spriteScale);
+  paint.fillStyle = color;
+  paint.shadowColor = color;
+  paint.shadowBlur = 9;
+  const wingAngle = flapStep / 9;
+  const lean = bankStep / 2;
+  wing(paint, -1, wingAngle - lean * .38, profile);
+  wing(paint, 1, wingAngle + lean * .38, profile);
+  body(paint, wingAngle * .075 - lean * .08, profile);
+  sprites.set(key, image);
+  return image;
+}
+
 export function drawBird(ctx, { x, y, heading, bank, phase, beat, size, light, profile }, color) {
-  const flap = Math.sin(phase) * beat;
+  const image = birdSprite(color, profile, Math.sin(phase) * beat, bank);
+  const width = spriteWidth / spriteScale;
+  const height = spriteHeight / spriteScale;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(heading + bank * .22);
   ctx.scale(size * (1 - Math.abs(bank) * .12), size);
   ctx.globalAlpha = light;
-  ctx.fillStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 8;
-  wing(ctx, -1, flap - bank * .38, profile);
-  wing(ctx, 1, flap + bank * .38, profile);
-  body(ctx, Math.sin(phase - .65) * beat * .075 - bank * .08, profile);
+  ctx.drawImage(image, -width / 2, -height / 2, width, height);
   ctx.restore();
 }
