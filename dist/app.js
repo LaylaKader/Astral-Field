@@ -15,10 +15,15 @@ const flock = Array.from({ length: 168 }, (_, i) => ({
   arm: i % 5, depth: Math.random(), profile: i % 3 === 0,
   x: 0, y: 0, vx: 0, vy: 0, flightX: 0, flightY: 0, heading: 0, bank: 0
 }));
-const target = { x: .5, y: .48, active: false };
+function createFlockControl() {
+  return { x: .5, y: .48, cx: .5, cy: .48, velocity: 0, pattern: 'orbit',
+    lastSeen: -Infinity, candidate: null, consecutive: 0, label: '' };
+}
+const target = { ...createFlockControl(), active: false };
+const handControls = [createFlockControl(), createFlockControl()];
+let visibleHands = [];
 let width, height, dpr, background, frame = 0, last = 0, time = 0;
-let pattern = 'orbit', fallback = 'orbit', palette = 'gold', paused = reducedMotion.matches;
-let cx = .5, cy = .48, velocity = 0;
+let palette = 'gold', paused = reducedMotion.matches;
 
 function resize() {
   const rect = canvas.getBoundingClientRect();
@@ -52,7 +57,7 @@ function resize() {
   if (!frame) draw(performance.now(), true);
 }
 
-function geometry(p, radius) {
+function geometry(p, radius, pattern) {
   const turn = p.a + time * .19;
   switch (pattern) {
     case 'vortex': {
@@ -86,26 +91,35 @@ function draw(now, snap = false) {
   const step = Math.min(2, Math.max(.2, elapsed / 16.67));
   last = now;
   if (!paused && !snap) time += Math.min(elapsed, 120) / 1000;
-  const nextX = target.active ? target.x : .5 + Math.sin(time * .52) * .09;
-  const nextY = target.active ? target.y : .48 + Math.sin(time * .71) * .055;
-  velocity = mix(velocity, Math.hypot(cx - nextX, cy - nextY), .08 * step);
-  const previousX = cx;
-  const previousY = cy;
-  const response = snap ? 1 : 1 - (target.active ? .38 : .91) ** step;
-  cx = mix(cx, nextX, response);
-  cy = mix(cy, nextY, response);
-  const driftX = (cx - previousX) * width;
-  const driftY = (cy - previousY) * height;
   ctx.drawImage(background, 0, 0, width, height);
-  const radius = Math.min(width, height) * (.39 + Math.min(.07, velocity * .2));
-  const color = palettes[palette];
   const count = width < 560 ? 76 : touchDisplay.matches ? 104 : flock.length;
   const scale = Math.max(.78, Math.min(1.25, Math.min(width, height) / 570));
-  for (let i = 0; i < count; i++) {
+  const controls = visibleHands.length ? visibleHands : [target];
+  controls.forEach((control, index) => {
+    drawFlock(control, index, controls.length, count, scale, step, snap);
+  });
+  if (!paused) frame = requestAnimationFrame(draw);
+}
+
+function drawFlock(control, index, groups, count, scale, step, snap) {
+  const active = control !== target || target.active;
+  const nextX = active ? control.x : .5 + Math.sin(time * .52) * .09;
+  const nextY = active ? control.y : .48 + Math.sin(time * .71) * .055;
+  control.velocity = mix(control.velocity, Math.hypot(control.cx - nextX, control.cy - nextY), .08 * step);
+  const previousX = control.cx;
+  const previousY = control.cy;
+  const response = snap ? 1 : 1 - (active ? .38 : .91) ** step;
+  control.cx = mix(control.cx, nextX, response);
+  control.cy = mix(control.cy, nextY, response);
+  const driftX = (control.cx - previousX) * width;
+  const driftY = (control.cy - previousY) * height;
+  const radius = Math.min(width, height) * (.39 + Math.min(.07, control.velocity * .2)) * (groups === 2 ? .72 : 1);
+  const color = palettes[palette];
+  for (let i = index; i < count; i += groups) {
     const p = flock[i];
-    const [x, y, angle] = geometry(p, radius);
-    const tx = width * cx + x;
-    const ty = height * cy + y;
+    const [x, y, angle] = geometry(p, radius, control.pattern);
+    const tx = width * control.cx + x;
+    const ty = height * control.cy + y;
     if (snap || !p.x || paused) {
       p.x = tx;
       p.y = ty;
@@ -144,24 +158,26 @@ function draw(now, snap = false) {
       profile: p.profile
     }, color);
   }
-  if (!paused) frame = requestAnimationFrame(draw);
 }
 
 function refresh() {
   if (paused && background) draw(performance.now(), true);
 }
 
-function selectPattern(value, manual = false) {
-  if (manual) fallback = value;
-  if (pattern === value) return;
-  pattern = value;
-  ui.shape.textContent = value[0].toUpperCase() + value.slice(1);
-  document.querySelectorAll('[data-pattern]').forEach(button => button.setAttribute('aria-pressed', button.dataset.pattern === value));
-  refresh();
+const patternName = value => value[0].toUpperCase() + value.slice(1);
+
+function showPatterns() {
+  const patterns = visibleHands.length ? visibleHands.map(control => control.pattern) : [target.pattern];
+  const label = patterns.map(patternName).join(' + ');
+  if (ui.shape.textContent === label) return;
+  ui.shape.textContent = label;
+  document.querySelectorAll('[data-pattern]').forEach(button => {
+    button.setAttribute('aria-pressed', patterns.includes(button.dataset.pattern));
+  });
 }
 
 function move(event) {
-  if (stream && tracked) return;
+  if (stream && visibleHands.length) return;
   const bounds = canvas.getBoundingClientRect();
   target.x = Math.max(.04, Math.min(.96, (event.clientX - bounds.left) / width));
   target.y = Math.max(.04, Math.min(.96, (event.clientY - bounds.top) / height));
@@ -176,9 +192,14 @@ canvas.addEventListener('pointerdown', event => {
 canvas.addEventListener('pointermove', event => {
   if (event.pointerType === 'mouse' || canvas.hasPointerCapture(event.pointerId)) move(event);
 });
-const releasePointer = () => { if (!tracked) target.active = false; };
+const releasePointer = () => { if (!visibleHands.length) target.active = false; };
 for (const event of ['pointerleave', 'pointerup', 'pointercancel']) canvas.addEventListener(event, releasePointer);
-document.querySelectorAll('[data-pattern]').forEach(button => button.onclick = () => selectPattern(button.dataset.pattern, true));
+document.querySelectorAll('[data-pattern]').forEach(button => button.onclick = () => {
+  target.pattern = button.dataset.pattern;
+  visibleHands.forEach(control => { control.pattern = target.pattern; });
+  showPatterns();
+  refresh();
+});
 document.querySelectorAll('[data-light]').forEach(button => button.onclick = () => {
   palette = button.dataset.light;
   document.querySelectorAll('[data-light]').forEach(item => item.setAttribute('aria-pressed', item === button));
@@ -206,13 +227,13 @@ else reducedMotion.addListener(followMotionPreference);
 
 const cdn = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
 const model = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-let stream, tracker, pendingTracker, cameraFrame, tracked = false, generation = 0, starting = false;
+let stream, tracker, pendingTracker, cameraFrame, generation = 0, starting = false;
 
 function loadTracker() {
   pendingTracker ??= import(cdn + '/vision_bundle.mjs').then(async ({ FilesetResolver, HandLandmarker }) => {
     const files = await FilesetResolver.forVisionTasks(cdn + '/wasm');
     return HandLandmarker.createFromOptions(files, {
-      baseOptions: { modelAssetPath: model }, runningMode: 'VIDEO', numHands: 1
+      baseOptions: { modelAssetPath: model }, runningMode: 'VIDEO', numHands: 2
     });
   }).catch(error => {
     pendingTracker = undefined;
@@ -240,15 +261,18 @@ function stopCamera(message = 'Pointer mode') {
   stream = undefined;
   video.srcObject = null;
   ui.view.hidden = true;
-  tracked = target.active = false;
-  selectPattern(fallback);
+  target.active = false;
+  visibleHands = [];
+  handControls.forEach(control => Object.assign(control, createFlockControl()));
+  showPatterns();
+  refresh();
   ui.camera.textContent = 'Enable camera';
   ui.camera.setAttribute('aria-pressed', 'false');
   ui.hint.textContent = 'Move your mouse or drag on the canvas';
   ui.status.textContent = message;
 }
 
-function classify(hand) {
+function classify(hand, pattern) {
   const aspect = video.videoWidth / video.videoHeight;
   const delta = (a, b) => [(hand[a].x - hand[b].x) * aspect, hand[a].y - hand[b].y];
   const distance = (a, b) => Math.hypot(...delta(a, b));
@@ -272,18 +296,58 @@ function classify(hand) {
   return null;
 }
 
-function steerHand(hand, firstSample) {
-  // The palm stays in the same place when fingers curl or extend.
+function palmPosition(hand) {
   const x = (hand[0].x + hand[5].x + hand[9].x + hand[17].x) / 4;
   const y = (hand[0].y + hand[5].y + hand[9].y + hand[17].y) / 4;
   const map = value => Math.max(.04, Math.min(.96, (value - .5) * 1.65 + .5));
-  const nextX = map(1 - x);
-  const nextY = map(y);
-  const distance = Math.hypot(nextX - target.x, nextY - target.y);
-  if (!firstSample && distance < .008) return;
-  const response = firstSample ? 1 : Math.min(.84, .3 + distance * 5);
-  target.x = mix(target.x, nextX, response);
-  target.y = mix(target.y, nextY, response);
+  return { x: map(1 - x), y: map(y) };
+}
+
+function updateHands(result, now) {
+  const samples = result.landmarks.slice(0, 2).map((hand, index) => ({
+    hand, ...palmPosition(hand), label: result.handedness?.[index]?.[0]?.categoryName ?? ''
+  }));
+  const recent = control => now - control.lastSeen <= 450;
+  const cost = (control, sample) => {
+    if (!recent(control)) return .65;
+    const mismatch = control.label && sample.label && control.label !== sample.label;
+    return Math.hypot(control.x - sample.x, control.y - sample.y) + (mismatch ? .45 : 0);
+  };
+  const [first, second] = handControls;
+  if (samples.length) {
+    const same = cost(first, samples[0]) + (samples[1] ? cost(second, samples[1]) : 0);
+    const swap = cost(second, samples[0]) + (samples[1] ? cost(first, samples[1]) : 0);
+    const order = swap < same ? [second, first] : handControls;
+    samples.forEach((sample, index) => {
+      const control = order[index];
+      const wasVisible = recent(control);
+      if (!wasVisible) {
+        control.pattern = target.pattern;
+        control.candidate = null;
+        control.consecutive = 0;
+        control.label = sample.label;
+      } else if (!control.label) control.label = sample.label;
+      const distance = Math.hypot(sample.x - control.x, sample.y - control.y);
+      if (!wasVisible || distance >= .008) {
+        const response = wasVisible ? Math.min(.84, .3 + distance * 5) : 1;
+        control.x = mix(control.x, sample.x, response);
+        control.y = mix(control.y, sample.y, response);
+      }
+      control.lastSeen = now;
+      const next = classify(sample.hand, control.pattern);
+      control.consecutive = next === control.candidate ? control.consecutive + 1 : 1;
+      control.candidate = next;
+      if (next && control.consecutive >= 3) control.pattern = next;
+    });
+  }
+  const previousCount = visibleHands.length;
+  visibleHands = handControls.filter(recent);
+  if (visibleHands.length !== previousCount) {
+    target.active = false;
+    ui.status.textContent = ['Show one or two hands', 'Tracking one hand', 'Tracking two hands'][visibleHands.length];
+  }
+  showPatterns();
+  refresh();
 }
 
 async function toggleCamera() {
@@ -321,38 +385,23 @@ async function toggleCamera() {
     ui.camera.textContent = 'Stop camera';
     ui.camera.setAttribute('aria-pressed', 'true');
     ui.view.hidden = false;
-    ui.status.textContent = 'Show one hand to the camera';
-    ui.hint.textContent = 'Move your whole hand to steer. Change your pose to switch patterns.';
-    let lastDetection = -Infinity, previousVideo = -1, lastHand = -Infinity;
-    let candidate = '', consecutive = 0;
+    ui.status.textContent = 'Show one or two hands';
+    ui.hint.textContent = 'Steer with your palms. Each hand can make its own pattern.';
+    let lastDetection = -Infinity, previousVideo = -1;
 
     function detect(now) {
       if (attempt !== generation) return;
       if (now - lastDetection >= 24 && video.readyState >= 2 && video.currentTime !== previousVideo) {
         lastDetection = now;
         previousVideo = video.currentTime;
-        let hand;
+        let result;
         try {
-          hand = tracker.detectForVideo(video, now).landmarks[0];
+          result = tracker.detectForVideo(video, now);
         } catch {
           stopCamera('Hand tracking stopped. Pointer mode is available.');
           return;
         }
-        if (hand) {
-          if (!tracked) ui.status.textContent = 'Hand tracking active';
-          steerHand(hand, !tracked);
-          tracked = target.active = true;
-          lastHand = now;
-          const next = classify(hand);
-          consecutive = next === candidate ? consecutive + 1 : 1;
-          candidate = next;
-          if (next && consecutive >= 3) selectPattern(next);
-          refresh();
-        } else if (tracked && now - lastHand > 550) {
-          tracked = target.active = false;
-          consecutive = 0;
-          ui.status.textContent = 'Show one hand to the camera';
-        }
+        updateHands(result, now);
       }
       cameraFrame = scheduleDetection(detect);
     }
