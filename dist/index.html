@@ -33,7 +33,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
 .stage-bottom strong{font-size:1.15rem}
 #view{position:absolute;right:14px;bottom:14px;width:clamp(74px,16%,150px);border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#111;pointer-events:none}
 .stage:has(#view:not([hidden])) .stage-bottom{right:32%}
-video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transform:scaleX(-1)}
+video{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;transform:scaleX(-1)}
 aside{background:#11121a;padding:16px;align-self:start;display:grid;gap:16px}
 fieldset{margin:0;padding:0;border:0;min-width:0}
 legend,.guide h2{margin-bottom:8px;font-size:.95rem;font-weight:650}
@@ -406,17 +406,41 @@ function stopCamera(message = 'Pointer mode') {
 }
 
 function classify(hand) {
-  const distance = (a, b) => Math.hypot((hand[a].x - hand[b].x) * video.videoWidth / video.videoHeight, hand[a].y - hand[b].y);
-  const palm = Math.max(distance(0, 9), .001);
-  if (distance(4, 8) / palm < (pattern === 'vortex' ? .38 : .28)) return 'vortex';
-  const extended = (tip, middle) => distance(0, tip) > distance(0, middle) * 1.17;
-  const index = extended(8, 6);
-  const middle = extended(12, 10);
-  const ring = extended(16, 14);
-  const pinky = extended(20, 18);
+  const aspect = video.videoWidth / video.videoHeight;
+  const delta = (a, b) => [(hand[a].x - hand[b].x) * aspect, hand[a].y - hand[b].y];
+  const distance = (a, b) => Math.hypot(...delta(a, b));
+  const palm = Math.max(distance(0, 9), distance(5, 17), .001);
+  if (distance(4, 8) / palm < (pattern === 'vortex' ? .32 : .23)) return 'vortex';
+
+  const extended = (base, joint, tip) => {
+    const [ax, ay] = delta(joint, base);
+    const [bx, by] = delta(tip, joint);
+    const length = Math.hypot(ax, ay) * Math.hypot(bx, by);
+    return length > 0 && (ax * bx + ay * by) / length > .68 &&
+      distance(0, tip) > distance(0, joint) * 1.1;
+  };
+  const index = extended(5, 6, 8);
+  const middle = extended(9, 10, 12);
+  const ring = extended(13, 14, 16);
+  const pinky = extended(17, 18, 20);
   if (index && middle && ring && pinky) return 'bloom';
   if (index && middle && !ring && !pinky) return 'wave';
-  return 'orbit';
+  if (index && !middle && !ring && !pinky) return 'orbit';
+  return null;
+}
+
+function steerHand(hand, firstSample) {
+  // The palm stays in the same place when fingers curl or extend.
+  const x = (hand[0].x + hand[5].x + hand[9].x + hand[17].x) / 4;
+  const y = (hand[0].y + hand[5].y + hand[9].y + hand[17].y) / 4;
+  const map = value => Math.max(.04, Math.min(.96, (value - .5) * 1.65 + .5));
+  const nextX = map(1 - x);
+  const nextY = map(y);
+  const distance = Math.hypot(nextX - target.x, nextY - target.y);
+  if (!firstSample && distance < .008) return;
+  const response = firstSample ? 1 : Math.min(.84, .3 + distance * 5);
+  target.x = mix(target.x, nextX, response);
+  target.y = mix(target.y, nextY, response);
 }
 
 async function toggleCamera() {
@@ -434,7 +458,7 @@ async function toggleCamera() {
   ui.camera.textContent = 'Cancel';
   try {
     const input = await navigator.mediaDevices.getUserMedia({
-      audio: false, video: { facingMode: 'user', frameRate: { ideal: 30, max: 30 }, width: { ideal: 640 }, height: { ideal: 480 } }
+      audio: false, video: { facingMode: 'user', frameRate: { ideal: 30, max: 30 }, width: { ideal: 480 }, height: { ideal: 360 } }
     });
     if (attempt !== generation) {
       input.getTracks().forEach(track => track.stop());
@@ -455,7 +479,7 @@ async function toggleCamera() {
     ui.camera.setAttribute('aria-pressed', 'true');
     ui.view.hidden = false;
     ui.status.textContent = 'Show one hand to the camera';
-    ui.hint.textContent = 'Point, pinch, open your palm, or raise two fingers';
+    ui.hint.textContent = 'Move your whole hand to steer. Change your pose to switch patterns.';
     let lastDetection = -Infinity, previousVideo = -1, lastHand = -Infinity;
     let candidate = '', consecutive = 0;
 
@@ -473,21 +497,17 @@ async function toggleCamera() {
         }
         if (hand) {
           if (!tracked) ui.status.textContent = 'Hand tracking active';
+          steerHand(hand, !tracked);
           tracked = target.active = true;
           lastHand = now;
           const next = classify(hand);
           consecutive = next === candidate ? consecutive + 1 : 1;
           candidate = next;
-          if (consecutive >= 3) selectPattern(next);
-          const anchor = pattern === 'bloom' ? hand[9] : hand[8];
-          const pinch = pattern === 'vortex' ? hand[4] : anchor;
-          target.x = Math.max(.04, Math.min(.96, 1 - (anchor.x + pinch.x) / 2));
-          target.y = Math.max(.04, Math.min(.96, (anchor.y + pinch.y) / 2));
+          if (next && consecutive >= 3) selectPattern(next);
           refresh();
-        } else if (tracked && now - lastHand > 300) {
+        } else if (tracked && now - lastHand > 550) {
           tracked = target.active = false;
           consecutive = 0;
-          selectPattern(fallback);
           ui.status.textContent = 'Show one hand to the camera';
         }
       }
